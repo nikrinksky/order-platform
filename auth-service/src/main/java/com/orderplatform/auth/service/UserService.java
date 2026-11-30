@@ -16,6 +16,7 @@ import com.orderplatform.events.user.UserUpdatedEvent;
 import com.orderplatform.outbox.OutboxService;
 import lombok.RequiredArgsConstructor;
 import org.slf4j.Logger;
+import org.springframework.security.authentication.DisabledException;
 import org.springframework.security.crypto.password.PasswordEncoder;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
@@ -28,6 +29,7 @@ import java.util.HashSet;
 import java.util.List;
 import java.util.Optional;
 import java.util.Set;
+import java.util.UUID;
 
 import static org.slf4j.LoggerFactory.getLogger;
 
@@ -125,6 +127,55 @@ public class UserService {
         log.info("Roles updated for user {}: {}", updatedUser.getEmail(), roles);
 
         return userMapper.toDto(updatedUser);
+    }
+
+    /**
+     * Returns the account behind a social profile, creating it on the first login.
+     *
+     * <p>The email is the identity: a visitor who registered with a password and later picks
+     * "Sign in with Google" on the same address gets the same account, with the roles it already
+     * has - otherwise the catalog would see two users for one person and an administrator would
+     * lose their role by using the other button.
+     *
+     * <p>A new account gets a random password hash instead of an empty one: the column is not
+     * nullable, and a random hash cannot be guessed, so the account cannot be entered through the
+     * password form by anyone.
+     *
+     * @param email verified email address of the profile
+     * @param firstName given name, may be empty
+     * @param lastName family name, may be empty
+     * @return the existing or the created account
+     * @throws org.springframework.security.authentication.DisabledException when the account exists
+     *         but was disabled
+     */
+    @Transactional
+    public User ensureSocialUser(String email, String firstName, String lastName) {
+        Optional<User> existing = userRepository.findByEmail(email);
+        if (existing.isPresent()) {
+            User user = existing.get();
+            if (!user.isActive()) {
+                throw new DisabledException("User account is disabled");
+            }
+            user.setLastLogin(LocalDateTime.now());
+            return userRepository.save(user);
+        }
+
+        User user = User.builder()
+                .email(email)
+                .password(passwordEncoder.encode(UUID.randomUUID().toString()))
+                .firstName(firstName)
+                .lastName(lastName)
+                .roles(Set.of(Role.ROLE_USER))
+                .isActive(true)
+                .lastLogin(LocalDateTime.now())
+                .build();
+
+        User savedUser = userRepository.save(user);
+
+        appendUserCreated(savedUser);
+        log.info("Account created on the first social login: {}", email);
+
+        return savedUser;
     }
 
     /**

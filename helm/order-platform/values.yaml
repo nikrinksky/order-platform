@@ -30,6 +30,17 @@ secrets:
 tracing:
   endpoint: http://jaeger:4318/v1/traces
 
+# Social login. Off by default: the platform must start on a fresh cluster without any provider
+# credentials. `make inject-secrets` puts the ids and secrets into the same Secret as the JWT key,
+# and turning `enabled` on without them fails the auth-service start on purpose.
+oauth2:
+  enabled: false
+  # Where the browser lands after a successful login. Empty answers with the token pair as JSON,
+  # which is what a backend without a front end wants: tokens in a redirect URL leak into the
+  # history and the referrer header.
+  successRedirectUri: ""
+  failureRedirectUri: ""
+
 # Applied to every Spring service unless the entry overrides it.
 defaults:
   replicas: 1

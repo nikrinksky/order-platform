@@ -61,6 +61,9 @@ spec:
             {{- end }}
           env:
             {{- include "order-platform.springEnv" $ | nindent 12 }}
+            {{- if eq $name "auth-service" }}
+            {{- include "order-platform.oauth2Env" $ | nindent 12 }}
+            {{- end }}
             {{- range $key, $value := $app.env }}
             - name: {{ $key }}
               value: {{ $value | quote }}

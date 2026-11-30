@@ -87,6 +87,28 @@ admin:
   first-name: ${ADMIN_FIRST_NAME:Admin}
   last-name: ${ADMIN_LAST_NAME:User}
 
+# OAuth2 social login (Google, GitHub). Off by default: a provider is registered only when it has
+# a client id and a secret, so the service starts in CI and in a plain local run without any.
+# The callback registered with the provider must point at the gateway, because the browser is sent
+# there and the state cookie has to come back to the same host the flow started from.
+app:
+  oauth2:
+    enabled: ${OAUTH2_ENABLED:false}
+    # Where the browser goes after a successful login; the token pair is appended as query
+    # parameters. Empty means "answer with the JSON pair" - a backend client without a front end
+    # does not need a redirect, and a redirect would leak the tokens into the browser history.
+    success-redirect-uri: ${OAUTH2_SUCCESS_REDIRECT_URI:}
+    failure-redirect-uri: ${OAUTH2_FAILURE_REDIRECT_URI:}
+    providers:
+      google:
+        client-id: ${GOOGLE_CLIENT_ID:}
+        client-secret: ${GOOGLE_CLIENT_SECRET:}
+        redirect-uri: ${GOOGLE_REDIRECT_URI:http://localhost:8080/login/oauth2/code/google}
+      github:
+        client-id: ${GITHUB_CLIENT_ID:}
+        client-secret: ${GITHUB_CLIENT_SECRET:}
+        redirect-uri: ${GITHUB_REDIRECT_URI:http://localhost:8080/login/oauth2/code/github}
+
 server:
   port: 8090
   error:

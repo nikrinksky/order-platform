@@ -299,6 +299,10 @@ kubeconform -strict -summary -kubernetes-version 1.31.5 /tmp/default.yaml /tmp/m
 - `JWT_SECRET`, `ADMIN_EMAIL`, `ADMIN_PASSWORD` в кластере приходят из Secret `platform-secrets`,
   который создаётся из `.secrets/dev/platform.env` командой `make inject-secrets` (шаблон —
   `.secrets/dev/platform.env.example`)
+- `OAUTH2_ENABLED` / `OAUTH2_SUCCESS_REDIRECT_URI` / `OAUTH2_FAILURE_REDIRECT_URI`,
+  `GOOGLE_CLIENT_ID` / `GOOGLE_CLIENT_SECRET` / `GOOGLE_REDIRECT_URI`, `GITHUB_CLIENT_ID` /
+  `GITHUB_CLIENT_SECRET` / `GITHUB_REDIRECT_URI` — вход через Google/GitHub (см. раздел
+  «Вход через Google и GitHub»). Провайдер включается только при наличии id и secret
 
 ## Порталы и инструменты
 
@@ -657,6 +661,31 @@ REST-эндпоинт. Токен, который не удалось прове
 | Идемпотентность | `eventId` Kafka-записи хранится в уведомлении, поэтому повторная доставка того же события не создаёт второе письмо; недоставленное — отправляется повторно |
 | Ограничение частоты | token bucket на пользователя в Redis: `NOTIFICATION_RATE_LIMIT_CAPACITY` писем подряд, затем по одному каждые `NOTIFICATION_RATE_LIMIT_REFILL_MS`. Сообщение сверх лимита не теряется и не считается неудачной попыткой — оно переносится на следующий проход retry-джобы |
 | Поведение без Redis | лимитер fail-open: при недоступном Redis письма уходят без ограничения, чтобы сбой кэша не остановил уведомления |
+
+## Вход через Google и GitHub (OAuth2)
+
+Провайдер доказывает, кто звонит, но ничего не знает о платформе. Поэтому вход заканчивается там же,
+где обычный: в `auth.users` появляется учётная запись, а браузер получает **свою** пару
+access/refresh от `JwtService`. Дальше шлюз и сервисы не отличают такой токен от выданного по паролю.
+
+| Что | Как |
+|-----|-----|
+| Начало входа | `GET /oauth2/authorization/google` или `/oauth2/authorization/github` (через шлюз, порт 8080) |
+| Callback провайдера | `/login/oauth2/code/{provider}` — этот адрес регистрируется в консоли провайдера |
+| Включение | провайдер регистрируется только когда заданы и `CLIENT_ID`, и `CLIENT_SECRET`; `OAUTH2_ENABLED=true` без единого провайдера останавливает старт с понятной ошибкой |
+| Состояние | `state` и параметры PKCE хранятся в cookie `oauth2_auth_request` (HttpOnly, `SameSite=Lax`, 3 минуты), а не в сессии: сервис остаётся stateless, и `JSESSIONID` в процессе входа не появляется |
+| Существующий аккаунт | переиспользуется по email вместе с его ролями; отключённый аккаунт получает отказ |
+| Новый аккаунт | создаётся с `ROLE_USER`, случайным BCrypt-хешем пароля и событием `user.created` через outbox |
+| Ответ | без `OAUTH2_SUCCESS_REDIRECT_URI` — JSON с парой токенов; с ним — редирект, токены в query |
+| Ошибка | фиксированный `oauth2_login_failed` (`401` или редирект), причина пишется в лог, но не в ответ |
+
+Переменные: `OAUTH2_ENABLED`, `OAUTH2_SUCCESS_REDIRECT_URI`, `OAUTH2_FAILURE_REDIRECT_URI`,
+`GOOGLE_CLIENT_ID` / `GOOGLE_CLIENT_SECRET` / `GOOGLE_REDIRECT_URI`, `GITHUB_CLIENT_ID` /
+`GITHUB_CLIENT_SECRET` / `GITHUB_REDIRECT_URI`. В compose они читаются из `.env`, в кластере —
+из Secret `platform-secrets` (см. `.secrets/dev/platform.env.example`). Redirect URI указывает на
+шлюз, а не на auth-service: `http://localhost:8080/login/oauth2/code/google`.
+
+Шлюз пропускает `/oauth2/**` и `/login/oauth2/**` без JWT — иначе браузер не смог бы начать вход.
 
 ## Статус сервисов
 

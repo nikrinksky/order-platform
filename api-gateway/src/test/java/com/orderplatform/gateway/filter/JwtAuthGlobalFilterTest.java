@@ -134,6 +134,23 @@ class JwtAuthGlobalFilterTest {
                 runFilter(HttpMethod.GET, "/actuator/health"));
     }
 
+    /**
+     * The OAuth2 handshake happens before the browser has a token of ours: the first request starts
+     * the redirect to the provider, the second is the provider's callback. Answering either with a
+     * 401 would show the caller an error instead of the consent screen.
+     */
+    @Test
+    void shouldAllowTheOAuth2AuthorizationEndpointWithoutToken() {
+        assertEquals(HttpStatus.OK,
+                runFilter(HttpMethod.GET, "/oauth2/authorization/google"));
+    }
+
+    @Test
+    void shouldAllowTheOAuth2CallbackWithoutToken() {
+        assertEquals(HttpStatus.OK,
+                runFilter(HttpMethod.GET, "/login/oauth2/code/github"));
+    }
+
     @Test
     void shouldAllowPublicProductGet() {
         assertEquals(HttpStatus.OK,
