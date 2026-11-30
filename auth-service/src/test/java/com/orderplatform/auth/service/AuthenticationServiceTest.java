@@ -42,7 +42,7 @@ class AuthenticationServiceTest {
     private AuthenticationManager authenticationManager;
 
     @Mock
-    private UserMapper userMapper;
+    private TokenIssuer tokenIssuer;
 
     @Mock
     private CustomUserDetailsService userDetailsService;
@@ -88,14 +88,13 @@ class AuthenticationServiceTest {
         when(authenticationManager.authenticate(any())).thenReturn(authentication);
         when(userRepository.findByEmail("test@example.com")).thenReturn(Optional.of(testUser));
         when(userDetailsService.loadUserByUsername("test@example.com")).thenReturn(userDetails);
-        when(jwtService.generateToken(any(Map.class), eq(userDetails))).thenReturn("access-token");
-        when(jwtService.generateRefreshToken(userDetails)).thenReturn("refresh-token");
+        stubIssuedTokens();
 
         Map<String, Object> response = authenticationService.login(request);
 
         assertThat(response).containsKey("accessToken");
         assertThat(response).containsKey("refreshToken");
-        assertThat(response.get("accessToken")).isEqualTo("access-token");
+        assertThat(response.get("accessToken")).isEqualTo("new-access-token");
     }
 
     @Test
@@ -109,8 +108,7 @@ class AuthenticationServiceTest {
         when(jwtService.isRefreshTokenValid(oldRefreshToken)).thenReturn(true);
         when(userDetailsService.loadUserByUsername("test@example.com")).thenReturn(userDetails);
         when(userRepository.findByEmail("test@example.com")).thenReturn(Optional.of(testUser));
-        when(jwtService.generateToken(any(Map.class), eq(userDetails))).thenReturn("new-access-token");
-        when(jwtService.generateRefreshToken(userDetails)).thenReturn("new-refresh-token");
+        stubIssuedTokens();
 
         Map<String, Object> response = authenticationService.refreshToken(oldAccessToken, oldRefreshToken);
 
@@ -262,8 +260,7 @@ class AuthenticationServiceTest {
         when(jwtService.isRefreshTokenValid(oldRefreshToken)).thenReturn(true);
         when(userDetailsService.loadUserByUsername("test@example.com")).thenReturn(userDetails);
         when(userRepository.findByEmail("test@example.com")).thenReturn(Optional.of(testUser));
-        when(jwtService.generateToken(any(Map.class), eq(userDetails))).thenReturn("new-access-token");
-        when(jwtService.generateRefreshToken(userDetails)).thenReturn("new-refresh-token");
+        stubIssuedTokens();
         // The access token ran out long ago: refreshing must not read its expiration the strict way
         when(jwtService.getExpirationFromTokenAllowingExpired(oldAccessToken))
                 .thenReturn(System.currentTimeMillis() - 1000);
@@ -286,8 +283,7 @@ class AuthenticationServiceTest {
         when(userDetailsService.loadUserByUsername("test@example.com")).thenReturn(userDetails);
         when(userRepository.findByEmail("test@example.com")).thenReturn(Optional.of(testUser));
         when(jwtService.isRefreshTokenValid(oldRefreshToken)).thenReturn(true);
-        when(jwtService.generateToken(any(Map.class), eq(userDetails))).thenReturn("new-access-token");
-        when(jwtService.generateRefreshToken(userDetails)).thenReturn("new-refresh-token");
+        stubIssuedTokens();
         when(jwtService.getExpirationFromTokenAllowingExpired(oldAccessToken))
                 .thenReturn(System.currentTimeMillis() - 1000);
         long refreshExpiry = System.currentTimeMillis() + 60000;
@@ -311,8 +307,7 @@ class AuthenticationServiceTest {
         when(userDetailsService.loadUserByUsername("test@example.com")).thenReturn(userDetails);
         when(userRepository.findByEmail("test@example.com")).thenReturn(Optional.of(testUser));
         when(jwtService.isRefreshTokenValid(oldRefreshToken)).thenReturn(true);
-        when(jwtService.generateToken(any(Map.class), eq(userDetails))).thenReturn("new-access-token");
-        when(jwtService.generateRefreshToken(userDetails)).thenReturn("new-refresh-token");
+        stubIssuedTokens();
         when(jwtService.getExpirationFromTokenAllowingExpired(oldAccessToken))
                 .thenReturn(System.currentTimeMillis() + 60000);
         when(jwtService.getExpirationFromTokenAllowingExpired(oldRefreshToken))
@@ -339,8 +334,7 @@ class AuthenticationServiceTest {
         when(userDetailsService.loadUserByUsername("test@example.com")).thenReturn(userDetails);
         when(userRepository.findByEmail("test@example.com")).thenReturn(Optional.of(testUser));
         when(jwtService.isRefreshTokenValid(oldRefreshToken)).thenReturn(true);
-        when(jwtService.generateToken(any(Map.class), eq(userDetails))).thenReturn("new-access-token");
-        when(jwtService.generateRefreshToken(userDetails)).thenReturn("new-refresh-token");
+        stubIssuedTokens();
         when(jwtService.getExpirationFromTokenAllowingExpired(any(String.class)))
                 .thenThrow(new RuntimeException("malformed token"));
 
@@ -364,8 +358,7 @@ class AuthenticationServiceTest {
         when(userDetailsService.loadUserByUsername("test@example.com")).thenReturn(userDetails);
         when(userRepository.findByEmail("test@example.com")).thenReturn(Optional.of(testUser));
         when(jwtService.isRefreshTokenValid(oldRefreshToken)).thenReturn(true);
-        when(jwtService.generateToken(any(Map.class), eq(userDetails))).thenReturn("new-access-token");
-        when(jwtService.generateRefreshToken(userDetails)).thenReturn("new-refresh-token");
+        stubIssuedTokens();
         when(jwtService.getExpirationFromTokenAllowingExpired(oldAccessToken))
                 .thenReturn(System.currentTimeMillis() + 60000);
         doThrow(new TokenRevocationUnavailableException("Token revocation is unavailable",
@@ -438,5 +431,17 @@ class AuthenticationServiceTest {
 
         assertThatCode(() -> authenticationService.logout(accessToken, null))
                 .doesNotThrowAnyException();
+    }
+
+    /**
+     * Stubs the token issuance for the paths that end with a token pair.
+     *
+     * <p>Only the callers that get that far stub it, so a test that fails before issuing tokens
+     * does not leave an unused stub behind.
+     */
+    private void stubIssuedTokens() {
+        when(tokenIssuer.issueTokens(any(), any())).thenReturn(Map.of(
+                "accessToken", "new-access-token",
+                "refreshToken", "new-refresh-token"));
     }
 }

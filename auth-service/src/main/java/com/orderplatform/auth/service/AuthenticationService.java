@@ -6,7 +6,6 @@ package com.orderplatform.auth.service;
 
 import com.orderplatform.auth.AuthConstants;
 import com.orderplatform.auth.dto.LoginRequest;
-import com.orderplatform.auth.model.Role;
 import com.orderplatform.auth.model.User;
 import com.orderplatform.auth.repository.UserRepository;
 import com.orderplatform.auth.security.JwtService;
@@ -22,7 +21,6 @@ import org.springframework.security.core.userdetails.UserDetails;
 import org.springframework.stereotype.Service;
 
 import java.time.LocalDateTime;
-import java.util.HashMap;
 import java.util.Map;
 
 /**
@@ -37,7 +35,7 @@ public class AuthenticationService {
     private final UserRepository userRepository;
     private final JwtService jwtService;
     private final AuthenticationManager authenticationManager;
-    private final UserMapper userMapper;
+    private final TokenIssuer tokenIssuer;
     private final CustomUserDetailsService userDetailsService;
     private final TokenBlacklistService tokenBlacklistService;
 
@@ -65,27 +63,12 @@ public class AuthenticationService {
 
             UserDetails userDetails = userDetailsService.loadUserByUsername(request.getEmail());
 
-            Map<String, Object> extraClaims = new HashMap<>();
-            extraClaims.put(JwtService.USER_ID_CLAIM, user.getId());
-            extraClaims.put(JwtService.ROLES_CLAIM, user.getRoles().stream()
-                    .map(Role::getAuthority)
-                    .toList());
-
-            String accessToken = jwtService.generateToken(extraClaims, userDetails);
-            String refreshToken = jwtService.generateRefreshToken(userDetails);
+            Map<String, Object> response = tokenIssuer.issueTokens(user, userDetails);
 
             user.setLastLogin(LocalDateTime.now());
             userRepository.save(user);
 
             log.info("User logged in successfully: {}", request.getEmail());
-
-            Map<String, Object> response = new HashMap<>();
-            response.put("accessToken", accessToken);
-            response.put("refreshToken", refreshToken);
-            response.put("tokenType", "Bearer");
-            response.put("expiresIn", AuthConstants.ACCESS_TOKEN_EXPIRATION);
-            response.put("refreshExpiresIn", AuthConstants.REFRESH_TOKEN_EXPIRATION);
-            response.put("user", userMapper.toDto(user));
 
             return response;
         } catch (BadCredentialsException e) {
@@ -150,28 +133,13 @@ public class AuthenticationService {
         }
 
         // Generate new tokens FIRST, so a failure here leaves the old pair usable
-        Map<String, Object> extraClaims = new HashMap<>();
-        extraClaims.put(JwtService.USER_ID_CLAIM, user.getId());
-        extraClaims.put(JwtService.ROLES_CLAIM, user.getRoles().stream()
-                .map(Role::getAuthority)
-                .toList());
-
-        String newAccessToken = jwtService.generateToken(extraClaims, userDetails);
-        String newRefreshToken = jwtService.generateRefreshToken(userDetails);
+        Map<String, Object> response = tokenIssuer.issueTokens(user, userDetails);
 
         revoke(accessToken, "access");
         revoke(refreshToken, "refresh");
 
         log.info("Token refreshed successfully for user: {}; the old token pair was revoked",
                 userEmail);
-
-        Map<String, Object> response = new HashMap<>();
-        response.put("accessToken", newAccessToken);
-        response.put("refreshToken", newRefreshToken);
-        response.put("tokenType", "Bearer");
-        response.put("expiresIn", AuthConstants.ACCESS_TOKEN_EXPIRATION);
-        response.put("refreshExpiresIn", AuthConstants.REFRESH_TOKEN_EXPIRATION);
-        response.put("user", userMapper.toDto(user));
 
         return response;
     }

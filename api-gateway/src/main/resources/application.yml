@@ -27,6 +27,16 @@ spring:
               filters:
                 - StripPrefix=0
 
+            # OAuth2 login. The browser is redirected to the provider and back to the gateway, so
+            # both the endpoint that starts the flow and the callback that finishes it have to be
+            # reachable without a token of ours - there is none yet at that point.
+            - id: auth-service-oauth2
+              uri: ${AUTH_SERVICE_URL:http://localhost:8090}
+              predicates:
+                - Path=/oauth2/**, /login/oauth2/**
+              filters:
+                - StripPrefix=0
+
             - id: user-service
               uri: ${USER_SERVICE_URL:http://localhost:8082}
               predicates:

@@ -18,6 +18,7 @@ import org.mockito.ArgumentCaptor;
 import org.mockito.InjectMocks;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
+import org.springframework.security.authentication.DisabledException;
 import org.springframework.security.crypto.password.PasswordEncoder;
 
 import java.time.LocalDateTime;
@@ -29,6 +30,7 @@ import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyString;
+import static org.mockito.ArgumentMatchers.argThat;
 import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
@@ -247,5 +249,55 @@ class UserServiceTest {
         assertThat(captor.getValue().getRoles()).contains(Role.ROLE_ADMIN, Role.ROLE_USER);
         verify(outboxService).append(eq("user.updated"), eq("123"), eq("123:UPDATED"),
                 any(UserUpdatedEvent.class));
+    }
+
+    @Test
+    void testEnsureSocialUser_CreatesAccountOnTheFirstLogin() {
+        when(userRepository.findByEmail("social@example.com")).thenReturn(Optional.empty());
+        when(passwordEncoder.encode(anyString())).thenReturn("random-hash");
+        when(userRepository.save(any(User.class))).thenAnswer(invocation -> {
+            User toSave = invocation.getArgument(0);
+            if (toSave.getId() == null) {
+                toSave.setId("social-id");
+            }
+            return toSave;
+        });
+
+        User result = userService.ensureSocialUser("social@example.com", "Social", "User");
+
+        assertThat(result.getEmail()).isEqualTo("social@example.com");
+        assertThat(result.getRoles()).containsExactly(Role.ROLE_USER);
+        assertThat(result.getFirstName()).isEqualTo("Social");
+        // The column is not nullable, and a random hash keeps the password form unusable for an
+        // account that was never given a password
+        assertThat(result.getPassword()).isEqualTo("random-hash");
+        verify(outboxService).append(eq("user.created"), eq("social-id"),
+                eq("social-id:CREATED"), any(UserCreatedEvent.class));
+    }
+
+    @Test
+    void testEnsureSocialUser_ExistingAccountIsReused() {
+        when(userRepository.findByEmail("test@example.com")).thenReturn(Optional.of(user));
+        when(userRepository.save(any(User.class))).thenAnswer(invocation -> invocation.getArgument(0));
+
+        User result = userService.ensureSocialUser("test@example.com", "Ignored", "Ignored");
+
+        // The same person keeps the account - and the roles - they already have
+        assertThat(result.getId()).isEqualTo("123");
+        assertThat(result.getFirstName()).isEqualTo("Test");
+        assertThat(result.getLastLogin()).isNotNull();
+        // Nothing is persisted for an account that already exists beyond the login timestamp
+        verify(userRepository, never()).save(argThat(saved -> saved.getId() == null));
+        verify(outboxService, never()).append(anyString(), anyString(), anyString(), any());
+    }
+
+    @Test
+    void testEnsureSocialUser_DisabledAccountIsRejected() {
+        user.setActive(false);
+        when(userRepository.findByEmail("test@example.com")).thenReturn(Optional.of(user));
+
+        assertThatThrownBy(() -> userService.ensureSocialUser("test@example.com", "Test", "User"))
+                .isInstanceOf(DisabledException.class)
+                .hasMessageContaining("disabled");
     }
 }

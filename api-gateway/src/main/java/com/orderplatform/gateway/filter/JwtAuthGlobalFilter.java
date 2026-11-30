@@ -209,6 +209,12 @@ public class JwtAuthGlobalFilter implements GlobalFilter, Ordered {
                 path.startsWith("/api/auth/refresh")) {
             return true;
         }
+        // The OAuth2 handshake happens before any token of ours exists: the first path starts the
+        // redirect to the provider, the second is the provider's callback. Rejecting them here
+        // would answer the browser with a 401 instead of the consent screen.
+        if (path.startsWith("/oauth2/") || path.startsWith("/login/oauth2/")) {
+            return true;
+        }
         if (path.startsWith("/actuator")) {
             return true;
         }

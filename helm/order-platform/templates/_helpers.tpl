@@ -63,3 +63,53 @@ start on a fresh cluster before `make inject-secrets` has run.
 - name: OTEL_EXPORTER_OTLP_ENDPOINT
   value: {{ .Values.tracing.endpoint | quote }}
 {{- end -}}
+
+{{/*
+OAuth2 login settings for auth-service. The client ids and secrets come from the same optional
+Secret as the JWT key, so a cluster without them simply starts with social login switched off.
+The redirect URIs are not secrets, but they live next to the ids they belong to.
+*/}}
+{{- define "order-platform.oauth2Env" -}}
+- name: OAUTH2_ENABLED
+  value: {{ .Values.oauth2.enabled | quote }}
+- name: OAUTH2_SUCCESS_REDIRECT_URI
+  value: {{ .Values.oauth2.successRedirectUri | quote }}
+- name: OAUTH2_FAILURE_REDIRECT_URI
+  value: {{ .Values.oauth2.failureRedirectUri | quote }}
+- name: GOOGLE_CLIENT_ID
+  valueFrom:
+    secretKeyRef:
+      name: {{ .Values.secrets.name }}
+      key: GOOGLE_CLIENT_ID
+      optional: true
+- name: GOOGLE_CLIENT_SECRET
+  valueFrom:
+    secretKeyRef:
+      name: {{ .Values.secrets.name }}
+      key: GOOGLE_CLIENT_SECRET
+      optional: true
+- name: GOOGLE_REDIRECT_URI
+  valueFrom:
+    secretKeyRef:
+      name: {{ .Values.secrets.name }}
+      key: GOOGLE_REDIRECT_URI
+      optional: true
+- name: GITHUB_CLIENT_ID
+  valueFrom:
+    secretKeyRef:
+      name: {{ .Values.secrets.name }}
+      key: GITHUB_CLIENT_ID
+      optional: true
+- name: GITHUB_CLIENT_SECRET
+  valueFrom:
+    secretKeyRef:
+      name: {{ .Values.secrets.name }}
+      key: GITHUB_CLIENT_SECRET
+      optional: true
+- name: GITHUB_REDIRECT_URI
+  valueFrom:
+    secretKeyRef:
+      name: {{ .Values.secrets.name }}
+      key: GITHUB_REDIRECT_URI
+      optional: true
+{{- end -}}
