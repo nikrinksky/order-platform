@@ -52,6 +52,13 @@ class OrderServiceTest {
     @Mock
     private OutboxService outboxService;
 
+    /**
+     * The compensation itself is covered by its own test: here it only has to be called, and the
+     * real implementation would reach for the database and the warehouse.
+     */
+    @Mock
+    private StockReleaseService stockReleaseService;
+
     @InjectMocks
     private OrderService orderService;
 
@@ -190,7 +197,7 @@ class OrderServiceTest {
 
         assertTrue(ex.getMessage().contains("Insufficient inventory"));
         // Nothing was reserved, so there is nothing to compensate
-        verify(inventoryClient, never()).release(anyString(), anyInt(), anyString());
+        verify(stockReleaseService, never()).releaseAll(anyString(), any());
         verify(outboxService, never()).append(anyString(), anyString(), anyString(), any());
     }
 
@@ -212,8 +219,7 @@ class OrderServiceTest {
         ArgumentCaptor<Order> captor = ArgumentCaptor.forClass(Order.class);
         verify(orderRepository, atLeastOnce()).save(captor.capture());
         String orderId = captor.getValue().getId();
-        verify(inventoryClient).release("product-1", 2, orderId);
-        verify(inventoryClient, never()).release(eq("product-2"), anyInt(), anyString());
+        verify(stockReleaseService).release(orderId, "product-1", 2);
         verify(outboxService, never()).append(anyString(), anyString(), anyString(), any());
     }
 
@@ -324,7 +330,6 @@ class OrderServiceTest {
 
         assertEquals("CANCELLED", response.getStatus());
     }
-
     @Test
     void createOrder_shouldRejectUnknownProduct() {
         when(restTemplate.getForObject(anyString(), eq(Map.class)))
@@ -402,8 +407,8 @@ class OrderServiceTest {
         OrderResponse response = orderService.reserveOrder("order-1");
 
         assertEquals("CANCELLED", response.getStatus());
-        verify(inventoryClient, times(1)).release("product-1", 2, "order-1");
-        verify(inventoryClient, never()).release(eq("product-2"), anyInt(), anyString());
+        verify(stockReleaseService, times(1)).release("order-1", "product-1", 2);
+        verify(stockReleaseService, never()).release("order-1", "product-2", 3);
     }
 
     @Test
@@ -433,26 +438,30 @@ class OrderServiceTest {
         OrderResponse response = orderService.reserveOrder("order-1");
 
         assertEquals("CANCELLED", response.getStatus());
-        verify(inventoryClient).release("product-1", 1, "order-1");
-        verify(inventoryClient).release("product-2", 2, "order-1");
-        verify(inventoryClient, never()).release(eq("product-3"), anyInt(), anyString());
+        verify(stockReleaseService).release("order-1", "product-1", 1);
+        verify(stockReleaseService).release("order-1", "product-2", 2);
+        verify(stockReleaseService, never()).release("order-1", "product-3", 3);
     }
 
+    /**
+     * A failed compensation is not lost: the release is handed to {@link StockReleaseService},
+     * which remembers it and retries. The order is still cancelled, but the stock is not leaked.
+     */
     @Test
-    void reserveOrder_shouldCancelWhenCompensationFails() {
+    void reserveOrder_shouldHandTheReleaseOverWhenTheWarehouseIsDown() {
         Order order = twoItemOrder();
 
         when(orderRepository.findByIdForUpdate("order-1")).thenReturn(Optional.of(order));
         when(inventoryClient.reserve(eq("product-1"), anyInt(), anyString())).thenReturn(true);
         when(inventoryClient.reserve(eq("product-2"), anyInt(), anyString())).thenReturn(false);
-        doThrow(new IllegalStateException("inventory-service unavailable"))
-                .when(inventoryClient).release(anyString(), anyInt(), anyString());
+        when(stockReleaseService.release(anyString(), anyString(), anyInt())).thenReturn(false);
         when(orderRepository.save(any(Order.class))).thenAnswer(inv -> inv.getArgument(0));
 
         OrderResponse response = orderService.reserveOrder("order-1");
 
         assertEquals("CANCELLED", response.getStatus());
-        verify(inventoryClient).release("product-1", 2, "order-1");
+        // The failed release is remembered for a retry instead of being logged and forgotten
+        verify(stockReleaseService).release("order-1", "product-1", 2);
     }
 
     @Test
@@ -468,8 +477,8 @@ class OrderServiceTest {
         OrderResponse response = orderService.reserveOrder("order-1");
 
         assertEquals("CANCELLED", response.getStatus());
-        verify(inventoryClient).release("product-1", 2, "order-1");
-        verify(inventoryClient, never()).release(eq("product-2"), anyInt(), anyString());
+        verify(stockReleaseService).release("order-1", "product-1", 2);
+        verify(stockReleaseService, never()).release("order-1", "product-2", 3);
     }
 
     @Test
@@ -482,7 +491,7 @@ class OrderServiceTest {
         OrderResponse response = orderService.updateStatus("order-1", Order.OrderStatus.CANCELLED);
 
         assertEquals("CANCELLED", response.getStatus());
-        verify(inventoryClient).release("product-1", 2, "order-1");
+        verify(stockReleaseService).release("order-1", "product-1", 2);
     }
 
     @Test
@@ -494,7 +503,7 @@ class OrderServiceTest {
         OrderResponse response = orderService.updateStatus("order-1", Order.OrderStatus.CANCELLED);
 
         assertEquals("CANCELLED", response.getStatus());
-        verify(inventoryClient, never()).release(anyString(), anyInt(), anyString());
+        verify(stockReleaseService, never()).release(anyString(), anyString(), anyInt());
     }
 
     @Test
@@ -534,7 +543,7 @@ class OrderServiceTest {
 
         assertEquals("CANCELLED", response.getStatus());
         // The stock is still reserved while the order is PAID, so cancelling must free it
-        verify(inventoryClient).release("product-1", 2, "order-1");
+        verify(stockReleaseService).release("order-1", "product-1", 2);
     }
 
     /**
@@ -550,7 +559,7 @@ class OrderServiceTest {
         assertThrows(IllegalArgumentException.class,
                 () -> orderService.updateStatus("order-1", Order.OrderStatus.CANCELLED));
         assertEquals(Order.OrderStatus.SHIPPED, order.getStatus());
-        verify(inventoryClient, never()).release(anyString(), anyInt(), anyString());
+        verify(stockReleaseService, never()).release(anyString(), anyString(), anyInt());
         verify(orderRepository, never()).save(any(Order.class));
     }
 
@@ -571,7 +580,7 @@ class OrderServiceTest {
         assertEquals("COMPLETED", response.getStatus());
         verify(inventoryClient).commit("order-1");
         // A completed order gives nothing back: the goods are gone, not returned to the pool.
-        verify(inventoryClient, never()).release(anyString(), anyInt(), anyString());
+        verify(stockReleaseService, never()).release(anyString(), anyString(), anyInt());
     }
 
     /**

@@ -55,8 +55,8 @@ cp .env.example .env
 #    Число попыток меняется переменной MAVEN_BUILD_ATTEMPTS.
 docker compose up -d --build
 
-# 3. Инициализация схем баз данных (для auth-service и user-service)
-.\init-db-schemas.ps1
+# Схемы баз создаются самими сервисами при старте (auth-service и user-service применяют
+# schema.sql из spring.sql.init), отдельный скрипт инициализации не нужен.
 
 # Остановка
 docker compose down
@@ -497,14 +497,9 @@ environment:
 
 ### Инициализация схем
 
-После первого запуска контейнеров выполните скрипт инициализации:
-```powershell
-.\init-db-schemas.ps1
-```
-
-Этот скрипт создаст:
-- Схему `auth` и таблицы в `postgres:5432`
-- Схему `user_profile` и таблицы в `user-db:5433`
+Отдельный скрипт не нужен: `auth-service` и `user-service` применяют свой `schema.sql` при
+старте (`spring.sql.init.mode: always`), а таблицы создаёт Hibernate. Схемы `auth` и
+`user_profile` появляются при первом запуске контейнеров.
 
 ## Разработка
 

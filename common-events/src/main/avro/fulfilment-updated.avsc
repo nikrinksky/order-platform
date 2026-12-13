@@ -1,0 +1,19 @@
+{
+  "type": "record",
+  "name": "FulfilmentUpdatedEvent",
+  "namespace": "com.orderplatform.events.order",
+  "doc": "Emitted by the payment and delivery side of the platform when an order moves through fulfilment. Topic: order.fulfilment. In a production deployment the stages come from the payment gateway and the carrier; in the demo the fulfilment simulator publishes them.",
+  "fields": [
+    {"name": "orderId", "type": "string"},
+    {"name": "userId", "type": "string"},
+    {"name": "orderNumber", "type": "string"},
+    {
+      "name": "stage",
+      "type": {
+        "type": "enum",
+        "name": "FulfilmentStage",
+        "symbols": ["PAYMENT_COMPLETED", "SHIPPED", "DELIVERED"]
+      }
+    }
+  ]
+}

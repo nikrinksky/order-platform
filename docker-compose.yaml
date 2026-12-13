@@ -379,6 +379,10 @@ services:
       SPRING_DATA_REDIS_PASSWORD: dev123
       JWT_SECRET: ${JWT_SECRET}
       OTEL_EXPORTER_OTLP_ENDPOINT: ${OTEL_EXPORTER_OTLP_ENDPOINT:-http://jaeger:4318/v1/traces}
+      # The payment gateway and the carrier are not part of the platform, so the demo has nothing
+      # that would move an order past RESERVED. The simulator publishes their stages.
+      FULFILMENT_SIMULATOR_ENABLED: ${FULFILMENT_SIMULATOR_ENABLED:-true}
+      FULFILMENT_STAGE_DELAY_MS: ${FULFILMENT_STAGE_DELAY_MS:-5000}
     depends_on:
       orderdb:
         condition: service_healthy

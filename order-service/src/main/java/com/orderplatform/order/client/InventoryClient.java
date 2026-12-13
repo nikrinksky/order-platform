@@ -29,11 +29,16 @@ public interface InventoryClient {
     /**
      * Освобождает ранее зарезервированный объём товара.
      *
+     * <p>Возвращает результат, а не глотает ошибку: неудачное освобождение оставляет товар
+     * в резерве, поэтому заказ должен запомнить его и повторить позже, когда склад
+     * восстановится.</p>
+     *
      * @param productId идентификатор товара
      * @param quantity  освобождаемое количество
      * @param orderId   идентификатор заказа
+     * @return true если склад подтвердил освобождение
      */
-    void release(String productId, int quantity, String orderId);
+    boolean release(String productId, int quantity, String orderId);
 
     /**
      * Списывает остаток, удерживаемый заказом, — товар покинул склад.
