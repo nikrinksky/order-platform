@@ -107,7 +107,7 @@ class InventoryGrpcClientTest {
             observer.onCompleted();
         };
 
-        client.release("prod-1", 2, "order-1");
+        assertTrue(client.release("prod-1", 2, "order-1"));
 
         assertEquals("order-1", service.lastRelease.getOrderId());
         assertEquals("prod-1", service.lastRelease.getProductId());
@@ -115,14 +115,14 @@ class InventoryGrpcClientTest {
     }
 
     /**
-     * Releasing is best-effort: the order is already cancelled, so a failing call must not travel
-     * back to the caller and break the cancellation that triggered it.
+     * A failing release is reported, not swallowed: the caller has to remember it and retry,
+     * otherwise the stock stays held for an order that was already cancelled.
      */
     @Test
-    void releaseShouldSwallowServerErrors() {
+    void releaseShouldReportServerErrors() {
         service.releaseAnswer = observer -> observer.onError(Status.UNAVAILABLE.asRuntimeException());
 
-        client.release("prod-1", 2, "order-1");
+        assertFalse(client.release("prod-1", 2, "order-1"));
     }
 
     @Test

@@ -78,6 +78,16 @@ outbox:
     claim-timeout-ms: 60000
     send-timeout-ms: 10000
 
+# Demo fulfilment. The payment gateway and the carrier are outside the platform, so nothing would
+# report that the money arrived or the parcel left; the simulator publishes those stages and the
+# order reaches COMPLETED on its own. Off by default: a real deployment gets the events from the
+# outside, and a second source publishing them would fight the real one.
+app:
+  fulfilment-simulator:
+    enabled: ${FULFILMENT_SIMULATOR_ENABLED:false}
+    stage-delay-ms: ${FULFILMENT_STAGE_DELAY_MS:5000}
+    interval-ms: ${FULFILMENT_SIMULATOR_INTERVAL_MS:2000}
+
 services:
   product-service:
     url: ${PRODUCT_SERVICE_URL:http://product-service:8089}

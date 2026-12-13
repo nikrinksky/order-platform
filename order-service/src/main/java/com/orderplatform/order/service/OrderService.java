@@ -26,6 +26,7 @@ import java.math.RoundingMode;
 import java.nio.ByteBuffer;
 import java.time.LocalDateTime;
 import java.util.ArrayList;
+import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.UUID;
@@ -40,6 +41,7 @@ public class OrderService {
     private final InventoryClient inventoryClient;
     private final RestTemplate restTemplate;
     private final OutboxService outboxService;
+    private final StockReleaseService stockReleaseService;
 
     @Value("${services.product-service.url}")
     private String productServiceUrl;
@@ -61,6 +63,11 @@ public class OrderService {
             throw new IllegalArgumentException("Order must contain at least one item");
         }
 
+        // 2a. One line per product. Two lines of the same product used to be reserved separately,
+        //     but the warehouse answers the second call for an existing (order, product) hold with
+        //     the quantity it already holds - so the order claimed 5 units while only 2 were held.
+        List<CreateOrderRequest.OrderItemRequest> requestedItems = mergeDuplicateItems(request.getItems());
+
         // 3. Build order
         Order order = Order.builder()
                 .id(UUID.randomUUID().toString())
@@ -74,7 +81,7 @@ public class OrderService {
                 .build();
 
         BigDecimal totalAmount = BigDecimal.ZERO;
-        for (CreateOrderRequest.OrderItemRequest itemReq : request.getItems()) {
+        for (CreateOrderRequest.OrderItemRequest itemReq : requestedItems) {
             BigDecimal price = fetchProductPrice(itemReq.getProductId());
             OrderItem item = OrderItem.builder()
                     .order(order)
@@ -120,6 +127,29 @@ public class OrderService {
                         .build());
 
         return OrderResponse.from(order);
+    }
+
+    /**
+     * Collapses repeated products into one line.
+     *
+     * <p>The warehouse holds stock per {@code (orderId, productId)}, so a second line of the same
+     * product is answered with the quantity that is already held: the order said 5 units, the
+     * reservation said 2, and the goods could never be shipped. Summing the quantities keeps the
+     * caller's intent - they asked for five units - and makes the reservation match it.
+     *
+     * @param items items as the caller sent them
+     * @return one item per product, quantities summed, first-seen order preserved
+     */
+    static List<CreateOrderRequest.OrderItemRequest> mergeDuplicateItems(
+            List<CreateOrderRequest.OrderItemRequest> items) {
+        Map<String, CreateOrderRequest.OrderItemRequest> merged = new LinkedHashMap<>();
+        for (CreateOrderRequest.OrderItemRequest item : items) {
+            merged.merge(item.getProductId(), item, (existing, duplicate) -> {
+                existing.setQuantity(existing.getQuantity() + duplicate.getQuantity());
+                return existing;
+            });
+        }
+        return new ArrayList<>(merged.values());
     }
 
     /**
@@ -176,7 +206,7 @@ public class OrderService {
         List<OrderItem> successfullyReserved = new ArrayList<>();
         boolean reserveFailed = false;
         try {
-            for (OrderItem item : order.getItems()) {
+            for (OrderItem item : mergeDuplicateOrderItems(order.getItems())) {
                 if (!inventoryClient.reserve(item.getProductId(), item.getQuantity(), orderId)) {
                     reserveFailed = true;
                     break;
@@ -209,6 +239,26 @@ public class OrderService {
         appendStatusChanged(order, finalStatus);
 
         return OrderResponse.from(order);
+    }
+
+    /**
+     * The same collapse as {@link #mergeDuplicateItems}, for items that are already persisted.
+     *
+     * <p>An order created before the duplicate check existed may still hold two lines of one
+     * product; reserving it must not repeat the mistake.
+     *
+     * @param items stored items of the order
+     * @return one item per product, quantities summed
+     */
+    private static List<OrderItem> mergeDuplicateOrderItems(List<OrderItem> items) {
+        Map<String, OrderItem> merged = new LinkedHashMap<>();
+        for (OrderItem item : items) {
+            merged.merge(item.getProductId(), item, (existing, duplicate) -> {
+                existing.setQuantity(existing.getQuantity() + duplicate.getQuantity());
+                return existing;
+            });
+        }
+        return new ArrayList<>(merged.values());
     }
 
     @Transactional
@@ -276,16 +326,14 @@ public class OrderService {
     /**
      * Best-effort компенсация резерва: сбой освобождения одной позиции
      * не должен прерывать освобождение остальных и основную операцию.
-     * Ошибки логируются как сигнал для ручного разбора.
+     *
+     * <p>Неудачное освобождение не теряется: {@link StockReleaseService} записывает его
+     * в {@code pending_release}, и планировщик повторяет попытку, пока склад не подтвердит.
+     * Иначе заказ отменялся, а товар оставался в резерве навсегда.</p>
      */
     private void releaseReservations(String orderId, List<OrderItem> items) {
         for (OrderItem item : items) {
-            try {
-                inventoryClient.release(item.getProductId(), item.getQuantity(), orderId);
-            } catch (RuntimeException e) {
-                log.error("Order {} - failed to release {} x {} (manual cleanup may be required): {}",
-                        orderId, item.getQuantity(), item.getProductId(), e.toString());
-            }
+            stockReleaseService.release(orderId, item.getProductId(), item.getQuantity());
         }
     }
 

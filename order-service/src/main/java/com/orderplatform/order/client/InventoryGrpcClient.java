@@ -47,18 +47,20 @@ public class InventoryGrpcClient implements InventoryClient {
     }
 
     @Override
-    public void release(String productId, int quantity, String orderId) {
+    public boolean release(String productId, int quantity, String orderId) {
         try {
             inventoryStub.release(ReleaseRequest.newBuilder()
                     .setOrderId(orderId)
                     .setProductId(productId)
                     .setQuantity(quantity)
                     .build());
+            return true;
         } catch (StatusRuntimeException e) {
-            // Best-effort: the order is already cancelled, and the hold is reconciled by the
-            // inventory.reserved/released events or by a repeated compensation.
+            // The caller remembers the release and retries it once the warehouse is back: the
+            // stock would otherwise stay held for an order that is already cancelled.
             log.warn("Order {} - release call to inventory-service failed: {}",
                     orderId, e.getStatus());
+            return false;
         }
     }
 

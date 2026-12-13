@@ -12,10 +12,19 @@ import jakarta.persistence.Table;
 import lombok.AllArgsConstructor;
 import lombok.Builder;
 import lombok.Data;
+import lombok.EqualsAndHashCode;
 import lombok.NoArgsConstructor;
+import lombok.ToString;
 
 import java.math.BigDecimal;
 
+/**
+ * One line of an order.
+ *
+ * <p>The back reference to the order is excluded from {@code toString} and {@code equals}: the two
+ * entities point at each other, and the generated methods followed that cycle until the stack ran
+ * out - a single log line or assertion about an order used to fail the request.
+ */
 @Data
 @Builder
 @NoArgsConstructor
@@ -28,6 +37,8 @@ public class OrderItem {
     @GeneratedValue(strategy = GenerationType.IDENTITY)
     private Long id;
 
+    @ToString.Exclude
+    @EqualsAndHashCode.Exclude
     @ManyToOne(fetch = FetchType.LAZY)
     @JoinColumn(name = "order_id", nullable = false)
     private Order order;
