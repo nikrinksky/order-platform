@@ -99,8 +99,8 @@ public class FulfilmentEventHandler {
                 return advanced;
             }
             if (step == OrderStatus.COMPLETED && !inventoryClient.commit(order.getId())) {
-                throw new IllegalStateException("Cannot complete order " + order.getId()
-                        + ": inventory-service did not confirm the stock write-off");
+                throw new IllegalStateException("Cannot complete order " + order.getId() +
+                        ": inventory-service did not confirm the stock write-off");
             }
             applyTransition(order, step);
             advanced = true;
